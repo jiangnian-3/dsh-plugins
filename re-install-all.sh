@@ -4,8 +4,9 @@
 #     Android RE skill、dsh-security
 # 不装：tshark（Termux apt 里没候选，暂无解）
 # 用法：从 /sdcard/Download 直接跑：bash /sdcard/Download/re-install-all.sh
-# 耗时较长（mitmproxy 要编 cryptography，android-re-mcp --setup 要下几个工具），
-# 跑的时候别关 Termux，别同时跑别的 dsh 命令。
+# 耗时较长（android-re-mcp --setup 要下几个工具），跑的时候别关 Termux，
+# 别同时跑别的 dsh 命令。mitmproxy 用官方独立 aarch64 二进制 + glibc 加载器，
+# 不编译（2026-12-01 实测 12.3.1 可用，见 MEMORY）。
 
 LOG="$HOME/re-install-all.log"
 exec > >(tee -a "$LOG") 2>&1
@@ -25,11 +26,23 @@ export CFLAGS="-Wno-incompatible-function-pointer-types"
 command -v uv >/dev/null 2>&1 && ok "uv 已装" || bad "uv 未装（先 pkg install uv）"
 command -v rustc >/dev/null 2>&1 && ok "rust 已装" || { pkg install -y rust 2>&1 | tail -2; command -v rustc >/dev/null 2>&1 && ok "rust 装好" || bad "rust 装不上"; }
 
-# ---------- 1. mitmproxy ----------
+# ---------- 1. mitmproxy（官方独立 aarch64 二进制 + glibc 加载器，不编译） ----------
 step "1. mitmproxy"
-if command -v mitmproxy >/dev/null 2>&1; then ok "mitmproxy 已装 $(mitmproxy --version 2>/dev/null | head -1)"; else
-  $UV mitmproxy 2>&1 | tail -3
-  command -v mitmproxy >/dev/null 2>&1 && ok "mitmproxy 装好" || bad "mitmproxy 没装上（看上面报错）"
+GLIBC_LD="/data/data/com.termux/files/usr/glibc/lib/ld-linux-aarch64.so.1"
+GLIBC_LIBS="/data/data/com.termux/files/usr/glibc/lib:/data/data/com.termux/files/usr/lib"
+if command -v mitmproxy >/dev/null 2>&1 && mitmproxy --version 2>/dev/null | grep -qi mitmproxy; then ok "mitmproxy 已装 $(mitmproxy --version 2>/dev/null | head -1)"; else
+  TAG=$(curl -s -m 20 https://api.github.com/repos/mitmproxy/mitmproxy/releases/latest | grep '"tag_name"' | head -1 | cut -d'"' -f4)
+  TAG=${TAG:-v12.3.1}
+  VER=${TAG#v}
+  echo "下 mitmproxy $VER aarch64 独立包…"
+  mkdir -p "$HOME/mitmproxy-bin" "$HOME/.local/bin"
+  curl -sL -m 300 -o /tmp/mitmproxy.tar.gz "https://downloads.mitmproxy.org/$VER/mitmproxy-$VER-linux-aarch64.tar.gz" && tar -xzf /tmp/mitmproxy.tar.gz -C "$HOME/mitmproxy-bin" && rm -f /tmp/mitmproxy.tar.gz
+  for t in mitmproxy mitmweb mitmdump; do
+    printf '#!/data/data/com.termux/files/usr/bin/bash\nexec %s --library-path %s "$HOME/mitmproxy-bin/%s" "$@"\n' "$GLIBC_LD" "$GLIBC_LIBS" "$t" > "$HOME/.local/bin/$t"
+    chmod +x "$HOME/.local/bin/$t"
+  done
+  mitmproxy --version 2>&1 | head -2
+  command -v mitmproxy >/dev/null 2>&1 && mitmproxy --version 2>/dev/null | grep -qi mitmproxy && ok "mitmproxy 装好 $(mitmproxy --version 2>/dev/null | head -1)" || bad "mitmproxy 没装上（看上面报错）"
 fi
 
 # ---------- 2. frida-tools + objection ----------
