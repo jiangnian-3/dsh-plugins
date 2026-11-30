@@ -5,6 +5,12 @@
  * Default is clipboard only; append d to also save a .txt file
  * (/dc 1d, /dc d).
  *
+ * The command targets the session that invoked it: the handler receives
+ * the invoking agent whose id IS the session id (Agent.id: SessionId),
+ * so it passes --session <id> and never guesses by mtime across
+ * workspaces. If the agent id is unavailable it falls back to the
+ * script's workspace-scoped lookup.
+ *
  * The heavy lifting is done by ~/dsh-export.py (already tested). This
  * plugin only registers the slash command and shells out to it, so the
  * export runs as a plain local command, not an agent turn.
@@ -27,7 +33,7 @@ export const inject = []
 
 const SCRIPT = join(homedir(), 'dsh-export.py')
 
-function runDc(raw) {
+function runDc(raw, sessionId) {
   const arg = (raw || '').trim()
   let n = 0
   let save = false
@@ -48,7 +54,7 @@ function runDc(raw) {
       }
     }
   }
-  const args = ['--clipboard', ...(save ? ['--save'] : []), ...(n > 0 ? ['--last', String(n)] : [])]
+  const args = ['--clipboard', ...(sessionId ? ['--session', sessionId] : []), ...(save ? ['--save'] : []), ...(n > 0 ? ['--last', String(n)] : [])]
   try {
     const out = execFileSync('python3', [SCRIPT, ...args], {
       encoding: 'utf8',
@@ -69,7 +75,7 @@ export function apply(ctx, config = {}) {
       name: 'dc',
       description: 'Export latest session messages to clipboard (add d to also save a .txt file).',
       input: { hint: '[N][d]' },
-      handler: ({ rawInput }) => runDc(rawInput),
+      handler: (inv) => runDc(inv.rawInput, inv.agent?.id),
     })
   })
 }
