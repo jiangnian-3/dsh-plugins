@@ -142,10 +142,13 @@ export function apply(ctx) {
     name: 'kb_match',
     description: 'Match fingerprints (ports, product, CVE, keywords) against the local CVE/PoC knowledge base and return ranked candidates with matching reasons.',
     parameters: {
-      ports: { type: 'array', items: { type: 'integer' }, description: 'Open ports observed on the target, e.g. [8080, 8443]' },
-      product: { type: 'string', description: 'Product or service name, e.g. Apache, Exchange, Jenkins' },
-      cve: { type: 'string', description: 'CVE id if known, e.g. CVE-2021-41773' },
-      keywords: { type: 'array', items: { type: 'string' }, description: 'Keywords, e.g. ["rce", "traversal"]' },
+      type: 'object',
+      properties: {
+        ports: { type: 'array', items: { type: 'integer' }, description: 'Open ports observed on the target, e.g. [8080, 8443]' },
+        product: { type: 'string', description: 'Product or service name, e.g. Apache, Exchange, Jenkins' },
+        cve: { type: 'string', description: 'CVE id if known, e.g. CVE-2021-41773' },
+        keywords: { type: 'array', items: { type: 'string' }, description: 'Keywords, e.g. ["rce", "traversal"]' },
+      },
     },
     output: {
       schema: { type: 'string' },

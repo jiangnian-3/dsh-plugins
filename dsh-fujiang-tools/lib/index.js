@@ -185,8 +185,11 @@ export function apply(ctx) {
     name: 'pipeline_next',
     description: 'Return the next step in the pentest workflow. Phases in order: recon, fingerprint, match, verify, exploit, lateral, report. Give the current phase to advance from it, or omit it to continue from the stored phase.',
     parameters: {
-      phase: { type: 'string', description: 'Current phase, e.g. "match". Omit to continue from the stored phase.' },
-      notes: { type: 'string', description: 'Optional notes about the current phase, saved with the state.' },
+      type: 'object',
+      properties: {
+        phase: { type: 'string', description: 'Current phase, e.g. "match". Omit to continue from the stored phase.' },
+        notes: { type: 'string', description: 'Optional notes about the current phase, saved with the state.' },
+      },
     },
     output: {
       schema: { type: 'string' },
@@ -202,10 +205,14 @@ export function apply(ctx) {
     name: 'campaign_upsert',
     description: 'Log campaign progress: create or update a campaign record by name with its target asset, current phase and a timestamped note.',
     parameters: {
-      name: { type: 'string', required: true, description: 'Campaign name, e.g. "exchange-01".' },
-      asset: { type: 'string', description: 'Target asset or host, e.g. an IP or hostname.' },
-      phase: { type: 'string', description: 'Current workflow phase, e.g. "verify".' },
-      note: { type: 'string', description: 'Progress note, appended with a timestamp.' },
+      type: 'object',
+      properties: {
+        name: { type: 'string', description: 'Campaign name, e.g. "exchange-01".' },
+        asset: { type: 'string', description: 'Target asset or host, e.g. an IP or hostname.' },
+        phase: { type: 'string', description: 'Current workflow phase, e.g. "verify".' },
+        note: { type: 'string', description: 'Progress note, appended with a timestamp.' },
+      },
+      required: ['name'],
     },
     output: {
       schema: { type: 'string' },
@@ -221,11 +228,15 @@ export function apply(ctx) {
     name: 'finding_upsert',
     description: 'Record a confirmed vulnerability into the findings report: title, CVE, severity, target and evidence.',
     parameters: {
-      title: { type: 'string', required: true, description: 'Short title of the vulnerability, e.g. "Apache path traversal RCE".' },
-      cve: { type: 'string', description: 'CVE id if known, e.g. CVE-2021-41773.' },
-      severity: { type: 'string', description: 'Severity, e.g. critical, high, medium, low.' },
-      target: { type: 'string', description: 'Target asset or host the finding applies to.' },
-      evidence: { type: 'string', description: 'Evidence: request, response, PoC output or screenshot path.' },
+      type: 'object',
+      properties: {
+        title: { type: 'string', description: 'Short title of the vulnerability, e.g. "Apache path traversal RCE".' },
+        cve: { type: 'string', description: 'CVE id if known, e.g. CVE-2021-41773.' },
+        severity: { type: 'string', description: 'Severity, e.g. critical, high, medium, low.' },
+        target: { type: 'string', description: 'Target asset or host the finding applies to.' },
+        evidence: { type: 'string', description: 'Evidence: request, response, PoC output or screenshot path.' },
+      },
+      required: ['title'],
     },
     output: {
       schema: { type: 'string' },
