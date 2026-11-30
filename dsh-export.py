@@ -14,16 +14,25 @@ Default is clipboard only; a .txt file is written only with --save.
 Needs zstd: `pkg install zstd` OR `pip install zstandard` (one of them).
 For --clipboard: `termux-clipboard-set` (Termux:API) or a terminal that
 understands OSC 52.
+
+The session file is written with a delay after the assistant finishes a
+turn, so if the last message is from the user the reply may not be in
+the file yet. The script waits (up to 15 s) for an assistant message to
+become last before exporting, so /dc 1 copies the reply, not the prompt.
+Use --no-wait to skip that.
 """
 import argparse
 import base64
+import contextlib
 import datetime
 import glob
+import io
 import json
 import os
 import re
 import subprocess
 import sys
+import time
 
 
 def project_key(cwd):
@@ -108,9 +117,10 @@ def decompress(path):
             file=sys.stderr,
         )
         sys.exit(1)
-    except subprocess.CalledProcessError as e:
-        print("ERROR: zstd failed: %s" % e, file=sys.stderr)
-        sys.exit(1)
+    except subprocess.CalledProcessError:
+        # Let the caller decide: a truncated file mid-write looks the same
+        # as a corrupt file. The caller retries briefly, then reports.
+        raise
 
 
 def extract_text(content):
@@ -162,6 +172,66 @@ def message_from_event(ev):
                 )
                 return (role, text, ts)
     return None
+
+
+def read_messages(path):
+    """Decompress the session file and extract (role, text, ts) messages."""
+    text = decompress(path)
+    messages = []
+    for line in text.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            ev = json.loads(line)
+        except Exception:
+            continue
+        m = message_from_event(ev)
+        if m:
+            messages.append(m)
+    return messages
+
+
+def wait_for_reply(path, messages, timeout=15.0, interval=0.5, settle=5.0):
+    """If the last message is from the user, the assistant's reply may not
+    be persisted yet (DSH writes the session file with a delay after the
+    turn ends). Poll until an assistant message becomes last, the file
+    stops changing for `settle` seconds, or `timeout` elapses.
+    Returns the (possibly updated) message list.
+    """
+    if not messages or messages[-1][0] != "user":
+        return messages
+
+    def fingerprint():
+        try:
+            st = os.stat(path)
+            return (st.st_mtime_ns, st.st_size)
+        except OSError:
+            return None
+
+    last_fp = fingerprint()
+    unchanged_for = 0.0
+    start = time.monotonic()
+    while time.monotonic() - start < timeout:
+        time.sleep(interval)
+        cur_fp = fingerprint()
+        if cur_fp != last_fp:
+            last_fp = cur_fp
+            unchanged_for = 0.0
+            try:
+                with contextlib.redirect_stderr(io.StringIO()):
+                    fresh = read_messages(path)
+            except BaseException:
+                continue
+            if fresh:
+                messages = fresh
+                if messages[-1][0] == "assistant":
+                    return messages
+        else:
+            unchanged_for += interval
+            if unchanged_for >= settle and time.monotonic() - start >= settle:
+                break
+    return messages
 
 
 def copy_to_clipboard(text):
@@ -225,6 +295,11 @@ def main():
         default="",
         help="workspace directory to prefer; default = current directory",
     )
+    ap.add_argument(
+        "--no-wait",
+        action="store_true",
+        help="do not wait for a pending assistant reply to be persisted",
+    )
     args = ap.parse_args()
 
     path = find_session_by_id(args.session) if args.session else find_latest_session(args.cwd or None)
@@ -237,19 +312,25 @@ def main():
     sid = os.path.basename(os.path.dirname(path)).replace("session-", "", 1)
     print("session:", path)
 
-    text = decompress(path)
-    messages = []
-    for line in text.splitlines():
-        line = line.strip()
-        if not line:
-            continue
+    messages = None
+    last_err = None
+    for _attempt in range(6):
         try:
-            ev = json.loads(line)
-        except Exception:
-            continue
-        m = message_from_event(ev)
-        if m:
-            messages.append(m)
+            messages = read_messages(path)
+            break
+        except SystemExit:
+            raise
+        except BaseException as e:
+            last_err = e
+            time.sleep(0.5)
+    if messages is None:
+        print(
+            "ERROR: could not decompress session file %s: %s" % (path, last_err),
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    if not args.no_wait:
+        messages = wait_for_reply(path, messages)
 
     if not messages:
         print(
