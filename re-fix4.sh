@@ -11,7 +11,7 @@ echo "=== RE 修复第四轮开始 $(date) ==="
 pass=0; fail=0
 ok()   { echo "PASS: $1"; pass=$((pass+1)); }
 bad()  { echo "FAIL: $1"; fail=$((fail+1)); }
-MIRROR="https://pypi.tuna.tsinghua.edu.cn/simple"
+MIRROR="https://pypi.org/simple"
 
 # ---------- 1. android-re-mcp（基础版，不带 [all]，不编 keystone） ----------
 echo ""
