@@ -4,14 +4,13 @@ Reads ~/.dsh/sessions/<workspace>/session-<uuid>/session.v4.jsonl.zstd,
 decompresses (zstd), extracts user/assistant text, writes a .txt file.
 
 Usage (in Termux):
-  python3 ~/dsh-export.py                 # latest session, whole conversation
-  python3 ~/dsh-export.py --last 1        # latest session, last 1 message
-  python3 ~/dsh-export.py --last 5        # latest session, last 5 messages
-  python3 ~/dsh-export.py --session <id>  # a specific session (uuid prefix)
-  python3 ~/dsh-export.py --out ~/a.txt   # write to a chosen path
-  python3 ~/dsh-export.py --clipboard     # also copy the text to the clipboard
-                                           # (termux-clipboard-set, OSC 52 fallback)
+  python3 ~/dsh-export.py --clipboard                 # latest session, whole conversation -> clipboard
+  python3 ~/dsh-export.py --clipboard --last 1        # latest session, last 1 message -> clipboard
+  python3 ~/dsh-export.py --clipboard --save --last 1 # ... and also save a .txt file
+  python3 ~/dsh-export.py --session <id> --clipboard  # a specific session (uuid prefix)
+  python3 ~/dsh-export.py --out ~/a.txt --save        # write to a chosen path
 
+Default is clipboard only; a .txt file is written only with --save.
 Needs zstd: `pkg install zstd` OR `pip install zstandard` (one of them).
 For --clipboard: `termux-clipboard-set` (Termux:API) or a terminal that
 understands OSC 52.
@@ -111,6 +110,12 @@ def message_from_event(ev):
         if role in ("user", "assistant") and "content" in obj:
             text = extract_text(obj.get("content"))
             if text.strip():
+                # Skip auto-generated compaction checkpoints injected as
+                # user messages; they are not real conversation turns.
+                if text.lstrip().startswith(
+                    "This is an automatically generated checkpoint"
+                ) or "<compacted-summary>" in text:
+                    continue
                 ts = (
                     obj.get("timestamp")
                     or obj.get("createdAt")
@@ -171,7 +176,12 @@ def main():
     ap.add_argument(
         "--clipboard",
         action="store_true",
-        help="also copy the exported text to the clipboard",
+        help="copy the exported text to the clipboard",
+    )
+    ap.add_argument(
+        "--save",
+        action="store_true",
+        help="also save the exported text to a .txt file (default: clipboard only)",
     )
     args = ap.parse_args()
 
@@ -233,9 +243,10 @@ def main():
         lines.append("")
         lines.append("---")
         lines.append("")
-    with open(out, "w", encoding="utf-8") as f:
-        f.write("\n".join(lines))
-    print("wrote %d messages to %s" % (len(messages), out))
+    if args.save:
+        with open(out, "w", encoding="utf-8") as f:
+            f.write("\n".join(lines))
+        print("wrote %d messages to %s" % (len(messages), out))
     if args.clipboard:
         method = copy_to_clipboard("\n".join(lines))
         if method:

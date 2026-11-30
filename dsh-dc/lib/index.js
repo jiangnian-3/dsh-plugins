@@ -1,9 +1,9 @@
 /**
  * dsh-dc — export the latest DSH session messages from inside the TUI,
- * without the model. /dc 1 exports the last message, /dc 5 the last five,
- * /dc (no number) the whole latest session. The text goes straight to the
- * clipboard (termux-clipboard-set, OSC 52 fallback) AND is saved to a .txt
- * file as a backup.
+ * without the model. /dc 1 exports the last message to the clipboard,
+ * /dc 5 the last five, /dc (no number) the whole latest session.
+ * Default is clipboard only; append d to also save a .txt file
+ * (/dc 1d, /dc d).
  *
  * The heavy lifting is done by ~/dsh-export.py (already tested). This
  * plugin only registers the slash command and shells out to it, so the
@@ -30,16 +30,25 @@ const SCRIPT = join(homedir(), 'dsh-export.py')
 function runDc(raw) {
   const arg = (raw || '').trim()
   let n = 0
+  let save = false
   if (arg !== '') {
-    n = Number.parseInt(arg, 10)
+    const m = arg.match(/^(\d*)(d?)$/)
+    if (!m) {
+      return {
+        kind: 'error',
+        text: 'usage: /dc [N][d]  (N = number of last messages; omit N for the whole session; add d to also save a .txt file)',
+      }
+    }
+    n = m[1] === '' ? 0 : Number.parseInt(m[1], 10)
+    save = m[2] === 'd'
     if (!Number.isFinite(n) || n < 0) {
       return {
         kind: 'error',
-        text: 'usage: /dc [N]  (N = number of last messages; omit N for the whole session)',
+        text: 'usage: /dc [N][d]  (N = number of last messages; omit N for the whole session; add d to also save a .txt file)',
       }
     }
   }
-  const args = ['--clipboard', ...(n > 0 ? ['--last', String(n)] : [])]
+  const args = ['--clipboard', ...(save ? ['--save'] : []), ...(n > 0 ? ['--last', String(n)] : [])]
   try {
     const out = execFileSync('python3', [SCRIPT, ...args], {
       encoding: 'utf8',
@@ -58,8 +67,8 @@ export function apply(ctx, config = {}) {
   ctx.inject(['commands'], (inner) => {
     inner.commands.register({
       name: 'dc',
-      description: 'Export latest session messages to clipboard + .txt file (no model).',
-      input: { hint: '[N]' },
+      description: 'Export latest session messages to clipboard (add d to also save a .txt file).',
+      input: { hint: '[N][d]' },
       handler: ({ rawInput }) => runDc(rawInput),
     })
   })
