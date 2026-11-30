@@ -21,16 +21,53 @@ import datetime
 import glob
 import json
 import os
+import re
 import subprocess
 import sys
 
 
-def find_latest_session():
-    pattern = os.path.expanduser("~/.dsh/sessions/*/session-*/session.v4.jsonl.zstd")
-    files = glob.glob(pattern)
-    if not files:
+def project_key(cwd):
+    """dcli projectKey(): encode a cwd into a workspace dir name."""
+    readable = ""
+    sep_run = False
+    for ch in cwd:
+        if ch in "/\\:":
+            if not sep_run:
+                readable += "-"
+            sep_run = True
+        elif ch != "~" and re.match(r"[A-Za-z0-9._-]", ch):
+            readable += ch
+            sep_run = False
+        else:
+            readable += "~" + format(ord(ch), "04X")
+            sep_run = False
+    core = re.sub(r"^-+", "", readable) or "root"
+    return f"--{core[:251]}--"
+
+
+def find_latest_session(cwd=None):
+    """Newest session, preferring the current directory's workspace.
+
+    The script runs as a child of the TUI, so os.getcwd() is the directory
+    the user launched `dsh pi` from — the same workspace dsh-pi-c uses.
+    A global latest-by-mtime can pick a session from another workspace
+    (another conversation); scoping to this workspace first prevents that.
+    Falls back to the global newest when this workspace has no sessions.
+    """
+    root = os.path.expanduser("~/.dsh/sessions")
+    ws_dir = os.path.join(root, project_key(cwd or os.getcwd()))
+    candidates = []
+    if os.path.isdir(ws_dir):
+        candidates = glob.glob(
+            os.path.join(ws_dir, "session-*/session.v4.jsonl.zstd")
+        )
+    if not candidates:
+        candidates = glob.glob(
+            os.path.join(root, "*/session-*/session.v4.jsonl.zstd")
+        )
+    if not candidates:
         return None
-    return max(files, key=os.path.getmtime)
+    return max(candidates, key=os.path.getmtime)
 
 
 def find_session_by_id(sid):
@@ -183,9 +220,14 @@ def main():
         action="store_true",
         help="also save the exported text to a .txt file (default: clipboard only)",
     )
+    ap.add_argument(
+        "--cwd",
+        default="",
+        help="workspace directory to prefer; default = current directory",
+    )
     args = ap.parse_args()
 
-    path = find_session_by_id(args.session) if args.session else find_latest_session()
+    path = find_session_by_id(args.session) if args.session else find_latest_session(args.cwd or None)
     if not path:
         print(
             "ERROR: no DSH session file found under ~/.dsh/sessions/",
