@@ -39,19 +39,27 @@ if [ -d "$HOME/tools" ] && [ -n "$(ls "$HOME/tools" 2>/dev/null)" ]; then ok "~/
   [ -d "$HOME/tools" ] && [ -n "$(ls "$HOME/tools" 2>/dev/null)" ] && ok "--setup 下好工具" || bad "--setup 没下到工具"
 fi
 
-# ---------- 3. frida（proot Ubuntu） ----------
+# ---------- 3. frida（原生 Android 轮子，不用 proot/虚拟机） ----------
+# 2026-12-01 Parallel 搜到：12EDiTUS/frida-termux-build，预编译好的 Android 轮子
+# frida-17.9.10-cp37-abi3-android_24_arm64_v8a.whl（33MB，Python 3.13），
+# patchelf 补 libpython3.13.so 修 _Py_NoneStruct 符号错。用户没 root，frida-server 不装，
+# 用 Frida-Gadget 方式。不要走 proot/虚拟机（用户 2026-12-01 明确不要）。
 echo ""
-echo "### 3. frida + objection（proot Ubuntu）"
+echo "### 3. frida + objection（原生 Android 轮子）"
 if python3 -c "import frida" 2>/dev/null; then ok "frida 原生已装"; else
-  if ! command -v proot-distro >/dev/null 2>&1; then pkg install -y proot-distro 2>&1 | tail -1; fi
-  if ! proot-distro list 2>/dev/null | grep -qi ubuntu; then echo "装 Ubuntu（比较大，耐心等）…"; proot-distro install ubuntu 2>&1 | tail -2; fi
-  proot-distro login ubuntu -- bash -c "apt update -y >/dev/null 2>&1; apt install -y python3-pip >/dev/null 2>&1; pip3 install --break-system-packages frida-tools objection 2>&1 | tail -2; python3 -c 'import frida; print(\"frida\", frida.__version__)'" 2>&1 | tail -4
-  # 包装器：Termux 里直接打 frida / objection 就进 Ubuntu 跑
-  for t in frida objection frida-ps frida-ls-devices; do
-    printf '#!/data/data/com.termux/files/usr/bin/bash\nexec proot-distro login ubuntu -- %s "$@"\n' "$t" > "$HOME/.local/bin/$t"
-    chmod +x "$HOME/.local/bin/$t"
-  done
-  proot-distro login ubuntu -- python3 -c "import frida" 2>/dev/null && ok "frida 装进 Ubuntu，包装器已建" || bad "Ubuntu 里 frida 没装上"
+  pkg install -y patchelf 2>&1 | tail -1
+  WHEEL="$HOME/frida-17.9.10-cp37-abi3-android_24_arm64_v8a.whl"
+  [ -f "$WHEEL" ] || curl -sL -m 300 -o "$WHEEL" "https://github.com/12EDiTUS/frida-termux-build/raw/main/frida-17.9.10-cp37-abi3-android_24_arm64_v8a.whl"
+  ls -lh "$WHEEL" 2>/dev/null | awk '{print "轮子大小:", $5}'
+  uv pip install --system "$WHEEL" --force-reinstall 2>&1 | tail -2
+  uv pip install --system -i "$MIRROR" frida-tools objection 2>&1 | tail -2
+  SITE=$(python3 -c "import site; print(site.getsitepackages()[0])" 2>/dev/null)
+  if [ -f "$SITE/frida/_frida.abi3.so" ]; then patchelf --add-needed libpython3.13.so "$SITE/frida/_frida.abi3.so" && echo "patchelf 已补"; fi
+  python3 -c "import frida; print('frida', frida.__version__)" 2>&1 | tail -1
+  python3 -c "import frida" 2>/dev/null && ok "frida 原生装好" || bad "frida 没装上"
+  command -v objection >/dev/null 2>&1 && ok "objection 装好" || bad "objection 没装上"
+  # LD_PRELOAD 别名（修 frida 命令行工具的符号问题）
+  grep -q "Frida Alias Fix" "$HOME/.bashrc" 2>/dev/null || { echo "" >> "$HOME/.bashrc"; echo "# Frida Alias Fix" >> "$HOME/.bashrc"; echo 'alias frida="LD_PRELOAD=/data/data/com.termux/files/usr/lib/libpython3.13.so frida"' >> "$HOME/.bashrc"; echo 'alias frida-ps="LD_PRELOAD=/data/data/com.termux/files/usr/lib/libpython3.13.so frida-ps"' >> "$HOME/.bashrc"; }
 fi
 
 echo ""
