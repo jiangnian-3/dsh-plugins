@@ -133,6 +133,8 @@ def extract_text(content):
             if isinstance(b, str):
                 parts.append(b)
             elif isinstance(b, dict):
+                if b.get("type") == "reasoning":
+                    continue  # model thinking, not the reply text
                 if isinstance(b.get("text"), str) and b["text"]:
                     parts.append(b["text"])
                 elif b.get("type") == "tool_use":
@@ -152,6 +154,12 @@ def message_from_event(ev):
     for key in ("message", "data", "event", "payload"):
         if isinstance(ev.get(key), dict):
             candidates.append(ev[key])
+    # Assistant events nest the message one level deeper: data.message
+    # (user events put it at message). Include those too.
+    for key in ("message", "data", "event", "payload"):
+        sub = ev.get(key)
+        if isinstance(sub, dict) and isinstance(sub.get("message"), dict):
+            candidates.append(sub["message"])
     for obj in candidates:
         role = obj.get("role")
         if role in ("user", "assistant") and "content" in obj:
