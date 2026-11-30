@@ -20,7 +20,7 @@ echo ""
 echo "### 1. android-re-mcp（基础版）"
 if command -v android-re-mcp >/dev/null 2>&1; then ok "android-re-mcp 已装"; else
   echo "正在装 android-re-mcp（--verbose，每一步都会印出来）…"
-  stdbuf -oL -eL uv pip install --system --verbose -i "$MIRROR" android-re-mcp 2>&1 | stdbuf -oL tr '\r' '\n' | grep -v "^\s*$" | tail -30
+  stdbuf -oL -eL uv pip install --system --verbose -i "$MIRROR" android-re-mcp 2>&1 | stdbuf -oL tr '\r' '\n' | grep -v "^\s*$"
   command -v android-re-mcp >/dev/null 2>&1 && ok "android-re-mcp 基础版装好" || bad "android-re-mcp 没装上（看上面最后几行报错）"
 fi
 if [ -d "$HOME/tools" ] && [ -n "$(ls "$HOME/tools" 2>/dev/null)" ]; then ok "~/tools 已有内容"; else
@@ -33,7 +33,7 @@ echo ""
 echo "### 2. frida-tools + objection（frida==17.9.10）"
 if command -v frida >/dev/null 2>&1 && command -v objection >/dev/null 2>&1; then ok "frida-tools + objection 已装"; else
   echo "正在装 frida-tools + objection…"
-  stdbuf -oL -eL uv pip install --system --verbose -i "$MIRROR" "frida==17.9.10" frida-tools objection 2>&1 | stdbuf -oL tr '\r' '\n' | grep -v "^\s*$" | tail -20
+  stdbuf -oL -eL uv pip install --system --verbose -i "$MIRROR" "frida==17.9.10" frida-tools objection 2>&1 | stdbuf -oL tr '\r' '\n' | grep -v "^\s*$"
   command -v objection >/dev/null 2>&1 && ok "objection 装好" || bad "objection 没装上"
   command -v frida >/dev/null 2>&1 && ok "frida-tools 装好" || bad "frida-tools 没装上"
 fi
