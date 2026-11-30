@@ -1,0 +1,251 @@
+#!/usr/bin/env python3
+"""Export a DSH session to a .txt file WITHOUT involving the model.
+Reads ~/.dsh/sessions/<workspace>/session-<uuid>/session.v4.jsonl.zstd,
+decompresses (zstd), extracts user/assistant text, writes a .txt file.
+
+Usage (in Termux):
+  python3 ~/dsh-export.py                 # latest session, whole conversation
+  python3 ~/dsh-export.py --last 1        # latest session, last 1 message
+  python3 ~/dsh-export.py --last 5        # latest session, last 5 messages
+  python3 ~/dsh-export.py --session <id>  # a specific session (uuid prefix)
+  python3 ~/dsh-export.py --out ~/a.txt   # write to a chosen path
+  python3 ~/dsh-export.py --clipboard     # also copy the text to the clipboard
+                                           # (termux-clipboard-set, OSC 52 fallback)
+
+Needs zstd: `pkg install zstd` OR `pip install zstandard` (one of them).
+For --clipboard: `termux-clipboard-set` (Termux:API) or a terminal that
+understands OSC 52.
+"""
+import argparse
+import base64
+import datetime
+import glob
+import json
+import os
+import subprocess
+import sys
+
+
+def find_latest_session():
+    pattern = os.path.expanduser("~/.dsh/sessions/*/session-*/session.v4.jsonl.zstd")
+    files = glob.glob(pattern)
+    if not files:
+        return None
+    return max(files, key=os.path.getmtime)
+
+
+def find_session_by_id(sid):
+    pattern = os.path.expanduser(
+        "~/.dsh/sessions/*/session-%s/session.v4.jsonl.zstd" % sid
+    )
+    files = glob.glob(pattern)
+    if not files:
+        pattern2 = os.path.expanduser(
+            "~/.dsh/sessions/*/*%s*/session.v4.jsonl.zstd" % sid
+        )
+        files = glob.glob(pattern2)
+    return files[0] if files else None
+
+
+def decompress(path):
+    # Try python zstandard first, then the zstd CLI.
+    try:
+        import zstandard as zstd
+
+        with open(path, "rb") as f:
+            dctx = zstd.ZstdDecompressor()
+            return dctx.stream_reader(f).read().decode("utf-8", errors="replace")
+    except ImportError:
+        pass
+    except Exception as e:
+        print("zstandard module failed: %s" % e, file=sys.stderr)
+    try:
+        out = subprocess.run(["zstd", "-dc", path], capture_output=True, check=True)
+        return out.stdout.decode("utf-8", errors="replace")
+    except FileNotFoundError:
+        print(
+            "ERROR: neither python 'zstandard' nor the 'zstd' command is available.",
+            file=sys.stderr,
+        )
+        print(
+            "Install one:  pkg install zstd   OR   pip install zstandard",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    except subprocess.CalledProcessError as e:
+        print("ERROR: zstd failed: %s" % e, file=sys.stderr)
+        sys.exit(1)
+
+
+def extract_text(content):
+    """Extract plain text from a message content (str or list of blocks)."""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts = []
+        for b in content:
+            if isinstance(b, str):
+                parts.append(b)
+            elif isinstance(b, dict):
+                if isinstance(b.get("text"), str) and b["text"]:
+                    parts.append(b["text"])
+                elif b.get("type") == "tool_use":
+                    parts.append(
+                        "[调用工具: %s]"
+                        % (b.get("name") or b.get("tool") or "?")
+                    )
+        return "\n".join(parts)
+    return ""
+
+
+def message_from_event(ev):
+    """Return (role, text, ts) if this event is a chat message, else None."""
+    if not isinstance(ev, dict):
+        return None
+    candidates = [ev]
+    for key in ("message", "data", "event", "payload"):
+        if isinstance(ev.get(key), dict):
+            candidates.append(ev[key])
+    for obj in candidates:
+        role = obj.get("role")
+        if role in ("user", "assistant") and "content" in obj:
+            text = extract_text(obj.get("content"))
+            if text.strip():
+                ts = (
+                    obj.get("timestamp")
+                    or obj.get("createdAt")
+                    or ev.get("timestamp")
+                    or ev.get("createdAt")
+                    or ""
+                )
+                return (role, text, ts)
+    return None
+
+
+def copy_to_clipboard(text):
+    """Copy text to the Termux clipboard. Returns the method used, or None."""
+    # termux-clipboard-set (Termux:API) first.
+    try:
+        p = subprocess.run(
+            ["termux-clipboard-set"],
+            input=text.encode("utf-8"),
+            capture_output=True,
+            timeout=10,
+        )
+        if p.returncode == 0:
+            return "termux-clipboard-set"
+    except FileNotFoundError:
+        pass
+    except Exception:
+        pass
+    # Fallback: OSC 52 straight to the terminal.
+    try:
+        b64 = base64.b64encode(text.encode("utf-8")).decode("ascii")
+        seq = "\x1b]52;c;%s\x07" % b64
+        with open("/dev/tty", "w") as tty:
+            tty.write(seq)
+            tty.flush()
+        return "osc52"
+    except Exception:
+        return None
+
+
+def main():
+    ap = argparse.ArgumentParser(
+        description="Export a DSH session to .txt without the model."
+    )
+    ap.add_argument(
+        "--last",
+        type=int,
+        default=0,
+        help="export only the last N messages (0 = whole session)",
+    )
+    ap.add_argument(
+        "--session",
+        default="",
+        help="session id (uuid prefix) to export; default = latest",
+    )
+    ap.add_argument(
+        "--out", default="", help="output file; default = ~/dsh-export-<id>-<date>.txt"
+    )
+    ap.add_argument(
+        "--clipboard",
+        action="store_true",
+        help="also copy the exported text to the clipboard",
+    )
+    args = ap.parse_args()
+
+    path = find_session_by_id(args.session) if args.session else find_latest_session()
+    if not path:
+        print(
+            "ERROR: no DSH session file found under ~/.dsh/sessions/",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    sid = os.path.basename(os.path.dirname(path)).replace("session-", "", 1)
+    print("session:", path)
+
+    text = decompress(path)
+    messages = []
+    for line in text.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            ev = json.loads(line)
+        except Exception:
+            continue
+        m = message_from_event(ev)
+        if m:
+            messages.append(m)
+
+    if not messages:
+        print(
+            "ERROR: no user/assistant messages found in this session file.",
+            file=sys.stderr,
+        )
+        print(
+            "The v4 event format may differ; decompress a few lines and send them for a fix.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+    if args.last and args.last > 0:
+        messages = messages[-args.last :]
+
+    now = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+    out = args.out or os.path.expanduser(
+        "~/dsh-export-%s-%s.txt" % (sid[:8], now)
+    )
+    role_name = {"user": "用户", "assistant": "助手"}
+    lines = [
+        "分享自 DeepSeek Harness",
+        "",
+        "会话 %s · %s" % (sid, now),
+        "",
+        "---",
+        "",
+    ]
+    for role, content, ts in messages:
+        lines.append("%s · %s" % (role_name.get(role, role), ts if ts else ""))
+        lines.append("")
+        lines.append(content)
+        lines.append("")
+        lines.append("---")
+        lines.append("")
+    with open(out, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines))
+    print("wrote %d messages to %s" % (len(messages), out))
+    if args.clipboard:
+        method = copy_to_clipboard("\n".join(lines))
+        if method:
+            print("copied %d messages to clipboard via %s" % (len(messages), method))
+        else:
+            print(
+                "WARNING: clipboard copy failed (no termux-clipboard-set, no /dev/tty).",
+                file=sys.stderr,
+            )
+
+
+if __name__ == "__main__":
+    main()

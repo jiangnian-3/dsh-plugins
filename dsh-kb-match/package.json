@@ -1,0 +1,1 @@
+{"description":"kb_match tool for the DSH TUI: match fingerprints against the local Fujiang CVE/PoC knowledge base.","dsh":{"bundle":{"patch":"./cordis.patch.yml"}},"license":"MIT","main":"lib/index.js","name":"dsh-kb-match","type":"module","version":"0.1.0"}

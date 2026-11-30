@@ -1,0 +1,1 @@
+{"description":"Fujiang workflow tools for the DSH TUI: pipeline_next, campaign_upsert, finding_upsert.","dsh":{"bundle":{"patch":"./cordis.patch.yml"}},"license":"MIT","main":"lib/index.js","name":"dsh-fujiang-tools","type":"module","version":"0.1.0"}
